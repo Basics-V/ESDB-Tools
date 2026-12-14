@@ -31,14 +31,18 @@ if file_path:
 
         # If the symbol segment is not in the segments, add the info
         if symbol_segment not in segments.keys():
+            fixed_segment_name = symbol_segment
             # TODO: Figure out how to automatically determine BSS/DATA
             segment_type = 'EXECUTABLE'
             if "overlay_" in symbol_segment:
                 segment_type = 'OVERLAY'
+                fixed_segment_name = symbol_segment.split("_")[-1]
+            if symbol_segment == "ram":
+                fixed_segment_name = "ARM9"
 
             segments.update({ 
                 symbol_segment : {
-                    'Name' : symbol_segment,
+                    'Name' : fixed_segment_name,
                     'Type' : segment_type,
                 }
             })
@@ -48,11 +52,23 @@ if file_path:
 
         tmode_reg = ctx.getRegister("TMode") 
         val = ctx.getValue(tmode_reg, addr, False)
-        is_thumb = (val == 1) if val is not None else False
+        if val is not None:
+            try:
+                is_thumb = val.intValue() == 1
+            except:
+                is_thumb = val == 1
+        else:
+            is_thumb = False
         address_fixup += 1 if is_thumb else 0
 
+        # Ignore thunked functions
+        functionManager = currentProgram.getFunctionManager()
+        function = functionManager.getFunctionAt(addr)
+        if symbol_name.endswith('+1') or function and function.isThunk():
+            continue
+
         # Add symbol (or merge if a +1 is there)
-        fixed_name = symbol_name.strip('+1') 
+        fixed_name = symbol_name[:-2] if symbol_name.endswith("+1") else symbol_name
         symbols.update({ 
             fixed_name : {
                 'Name' : fixed_name,
